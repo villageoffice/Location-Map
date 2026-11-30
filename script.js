@@ -3986,9 +3986,12 @@
             selectItemElement(el);
             const textEl = el.querySelector('.draggable-text-style');
             const symbol = el.querySelector('.vector-map-symbol');
+            const qrBox = el.querySelector('.draggable-qrcode-wrapper');
             const pos = getItemPagePos(el);
             let w = 80, h = 40;
-            if (textEl) {
+            if (qrBox) {
+                w = h = qrBox.offsetWidth || 120;
+            } else if (textEl) {
                 w = textEl.offsetWidth || parseFloat(textEl.style.width) || 170;
                 h = textEl.offsetHeight || parseFloat(textEl.style.minHeight) || 36;
             } else if (symbol) {
@@ -4004,7 +4007,7 @@
             itemResizeStart = {
                 cx: pos.x, cy: pos.y, w: w, h: h,
                 clientX: xy.x, clientY: xy.y,
-                textEl: textEl, symbol: symbol, el: el
+                textEl: textEl, symbol: symbol, qrBox: qrBox, el: el
             };
             dragPendingEl = null;
             draggedElement = null;
@@ -4017,6 +4020,21 @@
             const dx = (xy.x - st.clientX) / zoomScale;
             const dy = (xy.y - st.clientY) / zoomScale;
             const id = itemResizeHandle;
+            if (st.qrBox) {
+                // QR stays square: take the stronger of the horizontal / vertical drag
+                const gx = id.includes('e') ? dx : -dx;
+                const gy = id.includes('s') ? dy : -dy;
+                const grow = Math.abs(gx) >= Math.abs(gy) ? gx : gy;
+                const mods = parseInt(st.qrBox.dataset.qrModules, 10) || 41;
+                const side = Math.round(Math.max(Math.max(40, qrMinSideFor(mods) - 20), Math.min(900, st.w + grow)));
+                const ds = side - st.w;
+                st.qrBox.style.width = side + 'px';
+                st.qrBox.style.height = side + 'px';
+                st.el.style.left = (st.cx + (id.includes('e') ? ds / 2 : -ds / 2)) + 'px';
+                st.el.style.top = (st.cy + (id.includes('s') ? ds / 2 : -ds / 2)) + 'px';
+                try { updateItemRotateHandle(st.el); } catch (err) {}
+                return;
+            }
             let w = st.w, h = st.h, cx = st.cx, cy = st.cy;
             // Google Slides: opposite edge stays fixed
             // Symbols can shrink very small (6px); text boxes keep their larger minimum
@@ -4992,13 +5010,107 @@
         });
 
         // ================= QR CODE GENERATOR =================
+        // Simple, scan-friendly QR:
+        //  - one box: link / text / phone / GPS (GPS "lat, lng" becomes a Google Maps link)
+        //  - error-correction M (L for long text) = fewer, bigger dots = scans faster
+        //  - 4-module white quiet zone baked in, drawn at high resolution (sharp at any size)
+        //  - resize with the blue corner handles (always square) or the size slider
+        const QR_PX_PER_MODULE_MIN = 2.5;   // below this on screen a phone struggles to focus
+        let qrSizeWanted = 120;
+
+        function qrNormalizeInput(raw) {
+            let t = String(raw || '').trim();
+            if (!t) return '';
+            const m = t.match(/^(-?\d{1,2}(?:\.\d+)?)\s*[, ]\s*(-?\d{1,3}(?:\.\d+)?)$/);
+            if (m) return 'https://www.google.com/maps?q=' + m[1] + ',' + m[2];
+            if (/^(https?:|tel:|mailto:|geo:|upi:|WIFI:)/i.test(t)) return t;
+            if (/^[\w-]+(\.[\w-]+)+(\/\S*)?$/.test(t) && !/\s/.test(t)) return 'https://' + t;   // maps.app.goo.gl/xyz
+            return t;
+        }
+
+        /** Draws QR (with quiet zone) into a canvas. Returns module count or 0 on failure. */
+        function qrDrawToCanvas(text, canvas, targetPx) {
+            if (!text || typeof QRCode === 'undefined') return 0;
+            const level = text.length > 180 ? QRCode.CorrectLevel.L : QRCode.CorrectLevel.M;
+            let qr;
+            try {
+                const tmp = document.createElement('div');
+                qr = new QRCode(tmp, { text: text, width: 8, height: 8, correctLevel: level });
+            } catch (err) { return 0; }
+            const o = qr._oQRCode;
+            if (!o) return 0;
+            const n = o.getModuleCount();
+            const quiet = 4;
+            const total = n + quiet * 2;
+            const cell = Math.max(2, Math.ceil(targetPx / total));   // whole pixels per module = razor-sharp
+            canvas.width = canvas.height = total * cell;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.fillStyle = '#000000';
+            for (let r = 0; r < n; r++) {
+                for (let c = 0; c < n; c++) {
+                    if (o.isDark(r, c)) ctx.fillRect((c + quiet) * cell, (r + quiet) * cell, cell, cell);
+                }
+            }
+            return total;   // modules incl. quiet zone
+        }
+
+        function qrMinSideFor(totalModules) { return Math.ceil(totalModules * QR_PX_PER_MODULE_MIN); }
+
+        function qrSetSize(v) {
+            qrSizeWanted = Math.max(50, Math.min(400, parseInt(v, 10) || 120));
+            const r = document.getElementById('qrSizeRange');
+            if (r) r.value = qrSizeWanted;
+            const lab = document.getElementById('qrSizeVal');
+            if (lab) lab.textContent = qrSizeWanted;
+            qrUpdateHint();
+        }
+
+        let qrPreviewModules = 0;
+        function qrUpdatePreview() {
+            const input = document.getElementById('mapLinkInput');
+            const cv = document.getElementById('qrPreviewCanvas');
+            const box = cv.parentElement;
+            const text = qrNormalizeInput(input.value);
+            qrPreviewModules = text ? qrDrawToCanvas(text, cv, 320) : 0;
+            if (!qrPreviewModules) {
+                const ctx = cv.getContext('2d');
+                cv.width = cv.height = 160;
+                ctx.fillStyle = '#eee'; ctx.fillRect(0, 0, 160, 160);
+            }
+            box.classList.toggle('ready', !!qrPreviewModules);
+            qrUpdateHint();
+        }
+
+        function qrUpdateHint() {
+            const hint = document.getElementById('qrHint');
+            if (!hint) return;
+            if (!qrPreviewModules) { hint.textContent = ''; hint.className = 'qr-hint'; return; }
+            const need = qrMinSideFor(qrPreviewModules);
+            if (qrSizeWanted < need) {
+                hint.textContent = '⚠ Too small to scan easily — use ' + need + ' px or more';
+                hint.className = 'qr-hint warn';
+            } else {
+                hint.textContent = '✔ Easy to scan';
+                hint.className = 'qr-hint';
+            }
+        }
+
         function addGoogleMapQRCode() {
-            const linkUrl = document.getElementById('mapLinkInput').value.trim();
-            const labelTxt = document.getElementById('qrCustomLabel').value.trim() || '📍 Scan for Location';
-            if (!linkUrl) {
-                showToast('Please paste a Google Map URL or location text first!');
+            const text = qrNormalizeInput(document.getElementById('mapLinkInput').value);
+            const labelTxt = document.getElementById('qrCustomLabel').value.trim();
+            if (!text) {
+                showToast('Please paste a link, text or GPS location first!');
                 return;
             }
+            const cv = document.createElement('canvas');
+            const modules = qrDrawToCanvas(text, cv, 640);
+            if (!modules) {
+                showToast('Text too long for a QR code — shorten it');
+                return;
+            }
+            const side = Math.max(qrSizeWanted, qrMinSideFor(modules));
             activateSelectTool();
             const el = document.createElement('div');
             el.className = 'draggable-item';
@@ -5008,29 +5120,37 @@
 
             el.innerHTML = `
                 <div class="rotate-wrapper">
-                    <div class="draggable-qrcode-wrapper">
-                        <div class="qr-target-container"></div>
+                    <div class="draggable-qrcode-wrapper" data-qr-modules="${modules}" style="width:${side}px;height:${side}px;">
+                        <img class="qr-img" alt="QR code" src="${cv.toDataURL('image/png')}">
                     </div>
-                    <span class="icon-label editable-label" style="color:#c0392b;" ondblclick="editLabel(this)">${labelTxt}</span>
+                    ${labelTxt ? `<span class="icon-label editable-label" style="color:#c0392b;" ondblclick="editLabel(this)"></span>` : ''}
                     <input type="range" class="rotation-slider" min="0" max="360" value="0" style="display:${displayState};" oninput="rotateElement(this)">
                 </div>
                 <div class="delete-btn" onclick="this.parentElement.remove()">✕</div>
             `;
-            const qrTarget = el.querySelector('.qr-target-container');
-            new QRCode(qrTarget, {
-                text: linkUrl,
-                width: 90,
-                height: 90,
-                colorDark: '#000000',
-                colorLight: '#ffffff',
-                correctLevel: QRCode.CorrectLevel.H
-            });
+            const lab = el.querySelector('.icon-label');
+            if (lab) lab.textContent = labelTxt;      // textContent: label can never inject HTML
             makeElementDraggable(el);
             itemContainer.appendChild(el);
             document.getElementById('mapLinkInput').value = '';
+            qrUpdatePreview();
             closeModal('qrModal');
-            showToast('Location QR Code added to map!');
+            try { selectItemElement(el); } catch (err) {}
+            showToast('QR added — drag blue corners to resize');
         }
+
+        // Keep modal preview in sync whenever it opens
+        (function() {
+            const _open = window.openModal || openModal;
+            window.openModal = function(id) {
+                _open(id);
+                if (id === 'qrModal') {
+                    qrSetSize(qrSizeWanted);
+                    qrUpdatePreview();
+                    setTimeout(function() { const i = document.getElementById('mapLinkInput'); if (i) i.focus(); }, 50);
+                }
+            };
+        })();
 
         // ================= BACKGROUND UPLOADER (IMAGE & PDF) =================
         function applyBackgroundFile(file) {
@@ -5210,7 +5330,7 @@
                 const textNode = item.querySelector('.draggable-text-style');
                 const mapSymbolNode = item.querySelector('.vector-map-symbol');
                 const northLabel = item.querySelector('.north-label');
-                const qrCanvas = item.querySelector('.draggable-qrcode-wrapper canvas');
+                const qrCanvas = item.querySelector('.draggable-qrcode-wrapper img.qr-img') || item.querySelector('.draggable-qrcode-wrapper img') || item.querySelector('.draggable-qrcode-wrapper canvas');
                 const labelNode = item.querySelector('.icon-label');
 
                 pCtx.save();
@@ -5290,19 +5410,21 @@
                         drawMultilineTextOnExport(pCtx, labelNode.innerText, 0, symbolSize / 2 + 4, 13, 'center');
                     }
                 } else if (qrCanvas) {
-                    const side = 90;
+                    const qBox = item.querySelector('.draggable-qrcode-wrapper');
+                    const side = (qBox && qBox.offsetWidth) || 120;
+                    pCtx.imageSmoothingEnabled = true;
                     pCtx.fillStyle = 'white';
-                    pCtx.fillRect(-side / 2 - 6, -side / 2 - 6, side + 12, side + 12);
-                    pCtx.strokeStyle = '#2c3e50';
-                    pCtx.lineWidth = 2;
-                    pCtx.strokeRect(-side / 2 - 6, -side / 2 - 6, side + 12, side + 12);
-                    pCtx.drawImage(qrCanvas, -side / 2, -side / 2, side, side);
+                    pCtx.fillRect(-side / 2, -side / 2, side, side);
+                    pCtx.strokeStyle = '#cfd4da';
+                    pCtx.lineWidth = 1;
+                    pCtx.strokeRect(-side / 2, -side / 2, side, side);
+                    try { pCtx.drawImage(qrCanvas, -side / 2, -side / 2, side, side); } catch (qe) {}
                     if (labelNode && labelNode.innerText) {
                         pCtx.font = 'bold 11px Arial';
                         pCtx.fillStyle = '#c0392b';
                         pCtx.textBaseline = 'top';
                         pCtx.textAlign = 'center';
-                        drawMultilineTextOnExport(pCtx, labelNode.innerText, 0, side / 2 + 8, 13, 'center');
+                        drawMultilineTextOnExport(pCtx, labelNode.innerText, 0, side / 2 + 6, 13, 'center');
                     }
                 }
                 pCtx.restore();

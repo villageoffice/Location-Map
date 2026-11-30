@@ -863,19 +863,37 @@
         }
 
         .draggable-qrcode-wrapper {
-            background: white;
-            padding: 6px;
-            border: 2px solid #2c3e50;
-            box-shadow: 0 4px 10px rgba(0,0,0,0.15);
-            display: inline-block;
+            /* Quiet zone (white margin) is baked into the image, so no padding here */
+            width: 120px;
+            height: 120px;
+            background: #fff;
+            border: 1px solid #cfd4da;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.12);
+            display: block;
+            box-sizing: content-box;
         }
-        .draggable-qrcode-wrapper canvas,
-        .draggable-qrcode-wrapper img {
+        .draggable-qrcode-wrapper img,
+        .draggable-qrcode-wrapper canvas {
             position: static !important;
-            width: 90px !important;
-            height: 90px !important;
+            width: 100% !important;
+            height: 100% !important;
             display: block;
         }
+        .draggable-qrcode-wrapper canvas { display: none !important; } /* legacy QR (old saves) uses its <img> */
+        .qr-modal-card { max-width: 440px; }
+        .qr-input { width:100%; padding:10px 12px; border:1px solid #dadce0; border-radius:6px; font-size:13.5px; margin-bottom:10px; box-sizing:border-box; }
+        .qr-preview-row { display:flex; gap:14px; align-items:center; margin-bottom:10px; }
+        .qr-preview-box { width:160px; height:160px; flex:none; border:1px solid #dadce0; border-radius:6px; background:#fff; display:flex; align-items:center; justify-content:center; }
+        .qr-preview-box canvas { width:160px; height:160px; display:block; opacity:.25; }
+        .qr-preview-box.ready canvas { opacity:1; }
+        .qr-side { flex:1; min-width:0; }
+        .qr-side input[type=range] { width:100%; }
+        .qr-size-label { font-size:13px; color:#3c4043; margin-bottom:4px; }
+        .qr-size-btns { display:flex; gap:6px; margin-top:8px; }
+        .qr-size-btns .g-pill-btn { padding:4px 8px; font-size:12px; }
+        .qr-hint { font-size:12px; margin-top:8px; min-height:16px; color:#188038; }
+        .qr-hint.warn { color:#c5221f; }
+        .qr-tip { font-size:12px; color:#5f6368; }
 
         /* Online Users Badge & Active Tool Pill */
         #onlineUsersBadge {

@@ -737,19 +737,34 @@
 
     <!-- ================= MODAL 1: QR CODE GENERATOR ================= -->
     <div id="qrModal" class="modal-overlay" onclick="if(event.target===this)closeModal('qrModal')">
-        <div class="modal-card">
+        <div class="modal-card qr-modal-card">
             <div class="modal-header">
-                <h3>📍 Generate Google Map Location QR Code</h3>
+                <h3>📍 QR Code</h3>
                 <button class="tb-btn" onclick="closeModal('qrModal')">✕</button>
             </div>
             <div class="modal-body">
-                <p style="margin-top:0;font-size:13px;color:#5f6368;">Paste a Google Maps Share Link or GPS coordinates below to place a scannable QR code on your sketch:</p>
-                <input type="text" id="mapLinkInput" placeholder="https://maps.google.com/?q=..." style="width:100%;padding:10px 12px;border:1px solid #dadce0;border-radius:6px;font-size:13.5px;margin-bottom:10px;">
-                <input type="text" id="qrCustomLabel" value="📍 Scan for Location" placeholder="QR Label..." style="width:100%;padding:8px 12px;border:1px solid #dadce0;border-radius:6px;font-size:13px;">
+                <input type="text" id="mapLinkInput" class="qr-input" autocomplete="off"
+                       placeholder="Paste link, text, phone or GPS (10.52, 76.21)"
+                       oninput="qrUpdatePreview()" onkeydown="if(event.key==='Enter')addGoogleMapQRCode()">
+                <div class="qr-preview-row">
+                    <div class="qr-preview-box"><canvas id="qrPreviewCanvas" width="160" height="160"></canvas></div>
+                    <div class="qr-side">
+                        <div class="qr-size-label">Size: <b id="qrSizeVal">120</b> px</div>
+                        <input type="range" id="qrSizeRange" min="50" max="400" value="120" oninput="qrSetSize(this.value)">
+                        <div class="qr-size-btns">
+                            <button type="button" class="g-pill-btn" onclick="qrSetSize(80)">Small</button>
+                            <button type="button" class="g-pill-btn" onclick="qrSetSize(120)">Medium</button>
+                            <button type="button" class="g-pill-btn" onclick="qrSetSize(200)">Large</button>
+                        </div>
+                        <div id="qrHint" class="qr-hint"></div>
+                    </div>
+                </div>
+                <input type="text" id="qrCustomLabel" class="qr-input" value="📍 Scan for Location" placeholder="Label under QR (optional)">
+                <div class="qr-tip">Tip: after inserting, drag the blue corner handles to enlarge or shrink.</div>
             </div>
             <div class="modal-footer">
                 <button class="g-pill-btn" onclick="closeModal('qrModal')">Cancel</button>
-                <button class="g-pill-btn primary" onclick="addGoogleMapQRCode()">➕ Insert QR on Map</button>
+                <button class="g-pill-btn primary" onclick="addGoogleMapQRCode()">➕ Insert QR</button>
             </div>
         </div>
     </div>
