@@ -1665,7 +1665,95 @@
             return members.length ? members : [idx];
         }
 
+        // ================= MIXED SELECTION (lines + symbols/text together) =================
+        // coSelItems = symbols / text boxes / QR selected TOGETHER with drawings (marquee, Select All).
+        // They move, rotate and scale as one block with the lines (blue box + green rotate dot).
+        let coSelItems = [];
+        let coMoveSnap = null, coRotSnap = null, coResizeSnap = null, coDrag = null;
+
+        function itemModelPos(el) {
+            const p = getItemPagePos(el);
+            return { x: p.x - globalDrawingTranslateX, y: p.y - globalDrawingTranslateY };
+        }
+        function setItemModelPos(el, x, y) {
+            el.style.left = (x + globalDrawingTranslateX) + 'px';
+            el.style.top = (y + globalDrawingTranslateY) + 'px';
+        }
+        function clearCoSel() {
+            coSelItems.forEach(el => el.classList.remove('co-selected-item'));
+            coSelItems = [];
+        }
+        function setCoSel(list) {
+            clearCoSel();
+            document.querySelectorAll('.draggable-item.selected-item').forEach(n => n.classList.remove('selected-item'));
+            selectedDraggableItem = null;
+            coSelItems = list.filter(el => el && el.isConnected);
+            coSelItems.forEach(el => el.classList.add('co-selected-item'));
+        }
+        function hasMixedSelection() {
+            return selectedPathIndices.length > 0 || coSelItems.length > 1;
+        }
+        function getCoItemBox(el) {
+            const b = getElementPageBox(el);
+            return { x: b.x - globalDrawingTranslateX, y: b.y - globalDrawingTranslateY, w: b.w, h: b.h };
+        }
+        function snapCoMove() {
+            coMoveSnap = coSelItems.map(el => { const p = itemModelPos(el); return { el: el, x: p.x, y: p.y }; });
+        }
+        function applyCoMove(dx, dy) {
+            if (!coMoveSnap) return;
+            coMoveSnap.forEach(s => setItemModelPos(s.el, s.x + dx, s.y + dy));
+        }
+        function nudgeCoItems(dx, dy) {
+            coSelItems.forEach(el => { const p = itemModelPos(el); setItemModelPos(el, p.x + dx, p.y + dy); });
+        }
+        function snapCoRotate() {
+            coRotSnap = coSelItems.map(el => { const p = itemModelPos(el); return { el: el, x: p.x, y: p.y, deg: getItemRotationDeg(el) }; });
+        }
+        function applyCoRotate(cx, cy, angleRad) {
+            if (!coRotSnap) return;
+            const deg = angleRad * 180 / Math.PI;
+            coRotSnap.forEach(s => {
+                const np = rotatePointAround({ x: s.x, y: s.y }, cx, cy, angleRad);
+                setItemModelPos(s.el, np.x, np.y);
+                applyItemRotation(s.el, s.deg + deg);
+            });
+        }
+        function snapCoResize() {
+            coResizeSnap = coSelItems.map(el => { const p = itemModelPos(el); return { el: el, x: p.x, y: p.y }; });
+        }
+        function applyCoResize(b0, newX, newY, sx, sy) {
+            if (!coResizeSnap) return;
+            coResizeSnap.forEach(s => setItemModelPos(s.el, newX + (s.x - b0.x) * sx, newY + (s.y - b0.y) * sy));
+        }
+        /** Dragging one co-selected symbol drags the whole selection (other symbols + lines) */
+        function prepCoDrag(el) {
+            coDrag = null;
+            if (!el || coSelItems.indexOf(el) < 0 || !(coSelItems.length > 1 || selectedPathIndices.length)) return;
+            const p = getItemPagePos(el);
+            coDrag = {
+                el: el, x0: p.x, y0: p.y,
+                others: coSelItems.filter(o => o !== el).map(o => { const q = getItemPagePos(o); return { el: o, x: q.x, y: q.y }; }),
+                pathSnap: selectedPathIndices.length ? deepClonePaths(paths) : null
+            };
+        }
+        function propagateCoDrag() {
+            if (!coDrag || draggedElement !== coDrag.el) return;
+            const dx = (parseFloat(coDrag.el.style.left) || 0) - coDrag.x0;
+            const dy = (parseFloat(coDrag.el.style.top) || 0) - coDrag.y0;
+            coDrag.others.forEach(o => {
+                o.el.style.left = (o.x + dx) + 'px';
+                o.el.style.top = (o.y + dy) + 'px';
+            });
+            if (coDrag.pathSnap) {
+                paths = deepClonePaths(coDrag.pathSnap);
+                applyPathMoveDelta(dx, dy);
+                redrawAll();
+            }
+        }
+
         function clearPathSelection() {
+            clearCoSel();
             selectedPathIndices = [];
             disableNodeEditMode();
             hidePathContextMenu();
@@ -1772,9 +1860,24 @@
             } else {
                 selectedPathIndices = Array.from(expanded);
             }
+            // symbols / text / QR whose centre is inside the box join the selection
+            const rx0 = Math.min(x0, x1), rx1 = Math.max(x0, x1), ry0 = Math.min(y0, y1), ry1 = Math.max(y0, y1);
+            const itemHits = Array.from(itemContainer.querySelectorAll(':scope > .draggable-item')).filter(el => {
+                if (el.style.display === 'none') return false;
+                const p = itemModelPos(el);
+                return p.x >= rx0 && p.x <= rx1 && p.y >= ry0 && p.y <= ry1;
+            });
+            const merged = additive ? Array.from(new Set(coSelItems.concat(itemHits))) : itemHits;
+            if (merged.length === 1 && !selectedPathIndices.length) {
+                clearCoSel();
+                selectItemElement(merged[0]);        // a single symbol keeps its own handles
+            } else {
+                setCoSel(merged);
+            }
             redrawAll();
-            if (selectedPathIndices.length) {
-                showToast(selectedPathIndices.length + ' drawing(s) selected — right-click to Group / Move');
+            const nTot = selectedPathIndices.length + coSelItems.length;
+            if (nTot > 1 || selectedPathIndices.length) {
+                showToast(nTot + ' selected — drag to move, green dot to rotate, blue corners to scale');
             }
         }
 
@@ -1823,7 +1926,7 @@
             selectedPathIndices.forEach(i => getGroupMembers(i).forEach(m => all.add(m)));
             selectedPathIndices = Array.from(all);
             isMovingSelectedPaths = true;
-            pathMoveSnapshot = deepClonePaths(paths);
+            pathMoveSnapshot = deepClonePaths(paths); snapCoMove();
             hidePathContextMenu();
             showToast('Drag on the map to move all ' + selectedPathIndices.length + ' together');
             canvas.style.cursor = 'move';
@@ -1831,7 +1934,8 @@
         }
 
         function deleteSelectedPaths() {
-            if (!selectedPathIndices.length) return;
+            if (coSelItems.length) { coSelItems.forEach(el => el.remove()); coSelItems = []; }
+            if (!selectedPathIndices.length) { redrawAll(); return; }
             const toDelete = new Set(selectedPathIndices);
             paths = paths.filter((_, i) => !toDelete.has(i));
             selectedPathIndices = [];
@@ -2019,6 +2123,14 @@
                     if (pt.y > maxY) maxY = pt.y;
                 });
             });
+            coSelItems.forEach(el => {
+                const ib = getCoItemBox(el);
+                any = true;
+                if (ib.x < minX) minX = ib.x;
+                if (ib.y < minY) minY = ib.y;
+                if (ib.x + ib.w > maxX) maxX = ib.x + ib.w;
+                if (ib.y + ib.h > maxY) maxY = ib.y + ib.h;
+            });
             if (!any) return null;
             const pad = 6;
             return { x: minX - pad, y: minY - pad, w: (maxX - minX) + pad * 2, h: (maxY - minY) + pad * 2 };
@@ -2135,6 +2247,7 @@
                 }));
                 if (src.bend > 0) paths[i].bend = Math.max(1, src.bend * (Math.abs(sx) + Math.abs(sy)) / 2);
             });
+            applyCoResize(b0, newX, newY, sx, sy);
         }
 
         function selectAllPaths() {
@@ -2144,12 +2257,14 @@
             textToolActive = false;
             offSubMode = 'items';
             selectedPathIndices = paths.map((_, i) => i);
+            selectItemElement(null);
+            setCoSel(Array.from(itemContainer.querySelectorAll(':scope > .draggable-item')));
             updateToolButtonsUI();
             redrawAll();
-            if (selectedPathIndices.length) {
-                showToast(selectedPathIndices.length + ' drawings selected — drag blue handles to resize');
+            if (selectedPathIndices.length || coSelItems.length) {
+                showToast((selectedPathIndices.length + coSelItems.length) + ' selected (lines + symbols) — drag, rotate with green dot, scale with blue corners');
             } else {
-                showToast('No drawings on the page');
+                showToast('Nothing on the page');
             }
         }
 
@@ -2293,11 +2408,12 @@
                 if (!src || !src.points || !paths[i]) return;
                 paths[i].points = src.points.map(pt => rotatePointAround(pt, cx, cy, angleRad));
             });
+            applyCoRotate(cx, cy, angleRad);
         }
 
         function rotateSelectedPathsByDegrees(deg) {
             const sel = getExpandedSelectedPathIndices ? getExpandedSelectedPathIndices() : selectedPathIndices.slice();
-            if (!sel.length) {
+            if (!sel.length && !coSelItems.length) {
                 showToast('Select drawings first');
                 return;
             }
@@ -2306,6 +2422,8 @@
             if (!c) return;
             const angleRad = (deg * Math.PI) / 180;
             const snap = deepClonePaths(paths);
+            snapCoRotate();
+            applyCoRotate(c.x, c.y, angleRad);
             selectedPathIndices.forEach(i => {
                 const src = snap[i];
                 if (!src || !src.points || !paths[i]) return;
@@ -2861,10 +2979,10 @@
                 e.preventDefault();
                 if (typeof saveToLocationMapFolder === 'function') saveToLocationMapFolder();
                 else if (typeof downloadMapProjectFile === 'function') downloadMapProjectFile();
-            } else if ((e.key === 'Delete' || e.key === 'Backspace') && (selectedPathIndices.length || selectedDraggableItem)) {
+            } else if ((e.key === 'Delete' || e.key === 'Backspace') && (selectedPathIndices.length || coSelItems.length || selectedDraggableItem)) {
                 if (inField) return;
                 e.preventDefault();
-                if (selectedPathIndices.length) deleteSelectedPaths();
+                if (selectedPathIndices.length || coSelItems.length) deleteSelectedPaths();
                 else if (selectedDraggableItem) deleteSelectedItem();
                 refreshLayerList();
             } else if (!inField && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -2875,8 +2993,8 @@
                 else if (k === 'e') { toggleEraserMode(); }
                 else if (k === 's') { toggleSnapQuick(); }
                 else if (k === 'b') { toggleBendMode(); }
-                else if (k === 'r' && selectedPathIndices.length) { rotateSelectedPathsByDegrees(90); }
-                else if ((k === 'arrowleft' || k === 'arrowright' || k === 'arrowup' || k === 'arrowdown') && selectedPathIndices.length) {
+                else if (k === 'r' && (selectedPathIndices.length || coSelItems.length)) { rotateSelectedPathsByDegrees(90); }
+                else if ((k === 'arrowleft' || k === 'arrowright' || k === 'arrowup' || k === 'arrowdown') && (selectedPathIndices.length || coSelItems.length)) {
                     e.preventDefault();
                     const step = e.shiftKey ? 10 : 1;
                     let dx = 0, dy = 0;
@@ -2885,6 +3003,7 @@
                     if (k === 'arrowup') dy = -step;
                     if (k === 'arrowdown') dy = step;
                     applyPathMoveDelta(dx, dy);
+                    nudgeCoItems(dx, dy);
                     lastActionType = 'draw';
                     redrawAll();
                 }
@@ -3371,7 +3490,7 @@
             });
 
             // Selection highlight for selected / grouped roads & lines
-            if (selectedPathIndices.length > 0 && !drawModeOn && !eraseModeOn) {
+            if ((selectedPathIndices.length > 0 || coSelItems.length > 1) && !drawModeOn && !eraseModeOn) {
                 selectedPathIndices.forEach(idx => {
                     if (idx < 0 || idx >= paths.length) return;
                     const p = paths[idx];
@@ -3680,6 +3799,8 @@
         let itemRotateStart = null;   // {el, cx, cy, startAngle, startDeg}
 
         function selectItemElement(el) {
+            if (el && coSelItems.indexOf(el) >= 0 && (coSelItems.length > 1 || selectedPathIndices.length)) return;   // member of a mixed selection: keep it
+            if (el && coSelItems.length) clearCoSel();
             document.querySelectorAll('.draggable-item.selected-item').forEach(n => n.classList.remove('selected-item'));
             selectedDraggableItem = el;
             if (el) {
@@ -3774,6 +3895,7 @@
             selectItemElement(hit.item);
             mobileItemTouchId = t0.identifier;
             dragPendingEl = hit.item;
+            prepCoDrag(hit.item);
             dragStartClient = { x: t0.clientX, y: t0.clientY };
             draggedElement = null;
         }
@@ -3825,6 +3947,7 @@
                     draggedElement.style.left = x + 'px';
                     draggedElement.style.top = y + 'px';
                 }
+                propagateCoDrag();
             }
         }
         function onMobileItemTouchEnd(e) {
@@ -4073,6 +4196,7 @@
 
             const xy = (typeof eventClientXY === 'function') ? eventClientXY(e) : { x: e.clientX, y: e.clientY };
             dragPendingEl = this;
+            prepCoDrag(this);
             dragStartClient = { x: xy.x, y: xy.y };
             draggedElement = null;
             // Slightly easier to start drag on touch (mobile)
@@ -4119,11 +4243,12 @@
                 const my = coord.y - globalDrawingTranslateY;
 
                 // Resize / rotate handles (Google Slides style) — highest priority when selection exists
-                if (selectedPathIndices.length) {
+                if (hasMixedSelection()) {
                     if (hitTestRotateHandle(mx, my)) {
                         isRotatingSelection = true;
                         rotateCenter = getSelectionCenter();
                         rotatePathSnapshot = deepClonePaths(paths);
+                        snapCoRotate();
                         rotateStartAngle = Math.atan2(my - rotateCenter.y, mx - rotateCenter.x);
                         canvas.style.cursor = 'grabbing';
                         return;
@@ -4134,6 +4259,7 @@
                         resizeHandleId = hid;
                         resizeStartBounds = getSelectionBounds();
                         resizePathSnapshot = deepClonePaths(paths);
+                        snapCoResize();
                         canvas.style.cursor = hid + '-resize';
                         return;
                     }
@@ -4158,23 +4284,27 @@
 
                 const hit = pathHitTest(mx, my);
 
-                if (isMovingSelectedPaths && selectedPathIndices.length) {
+                if (isMovingSelectedPaths && (selectedPathIndices.length || coSelItems.length)) {
                     pathMoveStartModel = { x: mx, y: my };
-                    pathMoveSnapshot = deepClonePaths(paths);
+                    pathMoveSnapshot = deepClonePaths(paths); snapCoMove();
                     canvas.style.cursor = 'move';
                     return;
                 }
 
                 if (hit >= 0) {
                     const additive = e.ctrlKey || e.metaKey;
-                    selectPathAt(mx, my, additive);
+                    const inMulti = !additive && selectedPathIndices.indexOf(hit) >= 0 && (selectedPathIndices.length > 1 || coSelItems.length);
+                    if (!inMulti) {
+                        if (!additive) clearCoSel();
+                        selectPathAt(mx, my, additive);
+                    }
                     // Expand to full group so all move together
                     const all = new Set();
                     selectedPathIndices.forEach(i => getGroupMembers(i).forEach(m => all.add(m)));
                     selectedPathIndices = Array.from(all);
                     isMovingSelectedPaths = true;
                     pathMoveStartModel = { x: mx, y: my };
-                    pathMoveSnapshot = deepClonePaths(paths);
+                    pathMoveSnapshot = deepClonePaths(paths); snapCoMove();
                     canvas.style.cursor = 'move';
                     redrawAll();
                     return;
@@ -4256,7 +4386,7 @@
                 prev.style.top = y0 + 'px';
                 prev.style.width = w + 'px';
                 prev.style.height = h + 'px';
-            } else if (isMovingSelectedPaths && pathMoveStartModel && selectedPathIndices.length) {
+            } else if (isMovingSelectedPaths && pathMoveStartModel && (selectedPathIndices.length || coSelItems.length)) {
                 const coord = getCoordinates(e);
                 const mx = coord.x - globalDrawingTranslateX;
                 const my = coord.y - globalDrawingTranslateY;
@@ -4264,6 +4394,7 @@
                 const dy = my - pathMoveStartModel.y;
                 paths = deepClonePaths(pathMoveSnapshot);
                 applyPathMoveDelta(dx, dy);
+                applyCoMove(dx, dy);
                 redrawAll();
             } else if (isMovingDrawingBlock) {
                 const rect = itemContainer.getBoundingClientRect();
@@ -4298,6 +4429,7 @@
                     draggedElement.style.left = ((xy.x - containerRect.left) / zoomScale) + 'px';
                     draggedElement.style.top = ((xy.y - containerRect.top) / zoomScale) + 'px';
                 }
+                propagateCoDrag();
             }
         }
         window.addEventListener('mousemove', onPointerMoveWindow);
@@ -5448,7 +5580,7 @@
                 // Clear selection chrome
                 const savedPathSel = (selectedPathIndices || []).slice();
                 selectedPathIndices = [];
-                document.querySelectorAll('.draggable-item.selected-item').forEach(el => el.classList.remove('selected-item'));
+                document.querySelectorAll('.draggable-item.selected-item, .draggable-item.co-selected-item').forEach(el => el.classList.remove('selected-item', 'co-selected-item'));
                 document.querySelectorAll('.item-resize-handle, .item-rotate-handle, .delete-btn, .rotation-slider').forEach(h => {
                     h.dataset._prevVis = h.style.visibility;
                     h.style.visibility = 'hidden';
@@ -5813,7 +5945,7 @@
 
         function serializeSketchState() {
             const itemsData = Array.from(document.querySelectorAll('.draggable-item')).map(el => ({
-                html: el.outerHTML,
+                html: el.outerHTML.replace(/\s*co-selected-item/g, ''),
                 left: el.style.left,
                 top: el.style.top
             }));

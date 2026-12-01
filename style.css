@@ -673,6 +673,7 @@
         .draggable-item.text-editing-active.selected-item {
             outline: none;
         }
+        .draggable-item.co-selected-item { outline: 1.5px dashed #1a73e8; outline-offset: 2px; }
         /* Google Slides-style 8 resize handles */
         .item-resize-handle {
             position: absolute;
