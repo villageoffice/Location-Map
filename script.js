@@ -2931,21 +2931,84 @@
                 finishActiveMultiVertexPath();
                 return;
             }
-            // MS Word "click and type": double-click empty page space (Select tool) -> text cursor right there
-            if (e.button === 0 && !drawModeOn && !eraseModeOn && !textToolActive && !drawingLockOn &&
-                offSubMode === 'items' && e.target === canvas) {
-                const coord = getCoordinates(e);
-                const mx = coord.x - globalDrawingTranslateX;
-                const my = coord.y - globalDrawingTranslateY;
-                let overPath = false;
-                try { overPath = pathHitTest(mx, my) >= 0; } catch (err) {}
-                if (overPath) return;                 // double-click on a road / shape keeps its old behaviour
-                e.preventDefault();
-                clearPathSelection();
-                const bw = 180, bh = 36;
-                addCustomText(null, null, coord.x + bw / 2 - 6, coord.y + bh / 2 - 6, bw, bh);
-            }
         });
+
+        // ===== Click-and-type: double-click (or double-tap) empty page space -> text box right there =====
+        // Box size follows the selected font size, the caret is ready at once, and a new box can be
+        // started right beside an existing one. Boxes left empty are cleaned up automatically.
+        let lastTextCreateTs = 0;
+        function pageSpotIsFree(target) {
+            if (!target || !target.closest) return false;
+            if (target.closest('.draggable-item')) return false;           // symbols / text boxes handle themselves
+            return target === canvas || target === itemContainer || target === a4Page || target === wrapper ||
+                   (target.closest('#a4Page') && !target.closest('.item-resize-handle, .item-rotate-handle'));
+        }
+        function textClickModeOk() {
+            return !drawModeOn && !eraseModeOn && !textToolActive && !drawingLockOn && !multiPointPolyActive && offSubMode === 'items';
+        }
+        function createTextAtPoint(coord) {
+            const now = Date.now();
+            if (now - lastTextCreateTs < 300) return null;          // dblclick + double-tap must not make two
+            lastTextCreateTs = now;
+            sweepEmptyTextBoxes(null);
+            clearPathSelection();
+            const font = getSelectedTextFont();
+            const fs = parseFloat(font.size) || 18;
+            const bw = Math.max(140, Math.round(fs * 10));
+            const bh = Math.max(26, Math.round(fs * 1.35) + 12);
+            let cx = coord.x + bw / 2 - 6, cy = coord.y + bh / 2 - 6;      // click point = top-left of the text
+            cx = Math.max(bw / 2 + 2, Math.min(pageTargetWidth - bw / 2 - 2, cx));
+            cy = Math.max(bh / 2 + 2, Math.min(pageTargetHeight - bh / 2 - 2, cy));
+            const td = addCustomText(null, null, cx, cy, bw, bh);
+            if (td) td.dataset.autoRemove = '1';
+            return td;
+        }
+        /** Remove still-empty boxes made by double-click (keep the one under the pointer / being typed in) */
+        function sweepEmptyTextBoxes(target) {
+            itemContainer.querySelectorAll('.draggable-text-style[data-auto-remove="1"]').forEach(td => {
+                const item = td.closest('.draggable-item');
+                if (!item) return;
+                if (target && item.contains(target)) return;
+                if ((td.innerText || '').trim() && !td.classList.contains('is-placeholder')) { delete td.dataset.autoRemove; return; }
+                if (activeTextBox === td) activeTextBox = null;
+                if (selectedDraggableItem === item) selectedDraggableItem = null;
+                item.remove();
+            });
+        }
+        /** A press on empty page = nothing selected: the toolbar font size then only sets the size for the NEXT box */
+        function deselectTextOnEmptyPage(target) {
+            if (!pageSpotIsFree(target)) return;
+            document.querySelectorAll('.draggable-text-style.is-selected').forEach(n => n.classList.remove('is-selected'));
+            activeTextBox = null;
+        }
+        wrapper.addEventListener('mousedown', function(e) { sweepEmptyTextBoxes(e.target); deselectTextOnEmptyPage(e.target); }, true);
+        wrapper.addEventListener('dblclick', function(e) {
+            if (e.button !== 0 || !textClickModeOk() || !pageSpotIsFree(e.target)) return;
+            e.preventDefault();
+            createTextAtPoint(getCoordinates(e));
+        });
+        // touch screens: two quick taps on empty page = same thing
+        (function() {
+            let lastTap = null, startPt = null;
+            wrapper.addEventListener('touchstart', function(e) {
+                startPt = (e.touches.length === 1) ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null;
+                if (e.touches.length === 1) { sweepEmptyTextBoxes(e.target); deselectTextOnEmptyPage(e.target); }
+            }, { passive: true, capture: true });
+            wrapper.addEventListener('touchend', function(e) {
+                if (!startPt || e.changedTouches.length !== 1 || e.touches.length) { lastTap = null; return; }
+                const t = e.changedTouches[0];
+                if (Math.hypot(t.clientX - startPt.x, t.clientY - startPt.y) > 10) { lastTap = null; return; }   // it was a drag
+                const tgt = document.elementFromPoint(t.clientX, t.clientY) || e.target;
+                const now = Date.now();
+                if (lastTap && now - lastTap.t < 400 && Math.hypot(t.clientX - lastTap.x, t.clientY - lastTap.y) < 30 &&
+                    textClickModeOk() && pageSpotIsFree(tgt)) {
+                    lastTap = null;
+                    createTextAtPoint(getCoordinates({ clientX: t.clientX, clientY: t.clientY, touches: [t], changedTouches: [t] }));
+                    return;
+                }
+                lastTap = pageSpotIsFree(tgt) ? { t: now, x: t.clientX, y: t.clientY } : null;
+            }, { passive: true });
+        })();
 
         window.addEventListener('keydown', (e) => {
             const t = e.target;
@@ -5107,6 +5170,8 @@
                 if (!val) {
                     textDiv.textContent = 'Type here…';
                     textDiv.classList.add('is-placeholder');
+                } else {
+                    delete textDiv.dataset.autoRemove;
                 }
             }
             textDiv.addEventListener('blur', finish);
