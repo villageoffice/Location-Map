@@ -64,6 +64,16 @@
         let rotateCenter = null;
         let rotatePathSnapshot = null;
         const ROTATE_HANDLE_OFFSET = 28;
+        // Handles / hit areas keep a comfortable SCREEN size at any zoom (Fit view shrinks the page to ~60 %),
+        // bigger on touch devices. Values are returned in model (canvas) pixels.
+        function selScreenK() {
+            try { const r = canvas.getBoundingClientRect(); const k = r.width / (canvas.width || 1); if (isFinite(k) && k > 0.05) return k; } catch (e) {}
+            return 1;
+        }
+        function isTouchUI() { return currentDeviceMode === 'mobile' || (window.matchMedia && window.matchMedia('(pointer: coarse)').matches); }
+        function handleSizeModel() { return Math.max(RESIZE_HANDLE_SIZE, (isTouchUI() ? 20 : 12) / selScreenK()); }
+        function rotateOffsetModel() { return Math.max(ROTATE_HANDLE_OFFSET, (isTouchUI() ? 44 : 34) / selScreenK()); }
+        function pathTolModel() { return Math.max(pathHitTolerance, (isTouchUI() ? 22 : 12) / selScreenK()); }
         let nextGroupId = 1;
         let isMovingSelectedPaths = false;
         let pathMoveStartModel = null;
@@ -1485,7 +1495,7 @@
 
         function pathHitTest(mx, my) {
             let bestIdx = -1;
-            let bestDist = pathHitTolerance;
+            let bestDist = pathTolModel();
             for (let i = paths.length - 1; i >= 0; i--) {
                 if (paths[i].hidden) continue;
                 const pts = getRenderPoints(paths[i]);
@@ -2139,22 +2149,24 @@
         function getResizeHandles(b) {
             if (!b) return [];
             const x = b.x, y = b.y, w = b.w, h = b.h, mx = x + w / 2, my = y + h / 2;
-            return [
+            const hs = handleSizeModel();
+            const list = [
                 { id: 'nw', x: x, y: y },
-                { id: 'n', x: mx, y: y },
                 { id: 'ne', x: x + w, y: y },
-                { id: 'e', x: x + w, y: my },
                 { id: 'se', x: x + w, y: y + h },
-                { id: 's', x: mx, y: y + h },
-                { id: 'sw', x: x, y: y + h },
-                { id: 'w', x: x, y: my }
+                { id: 'sw', x: x, y: y + h }
             ];
+            // Edge handles only when the box is big enough in that direction — on a thin straight line
+            // they would sit ON the line and steal the click that should move it.
+            if (h >= hs * 3 && w >= hs * 2) { list.push({ id: 'n', x: mx, y: y }); list.push({ id: 's', x: mx, y: y + h }); }
+            if (w >= hs * 3 && h >= hs * 2) { list.push({ id: 'e', x: x + w, y: my }); list.push({ id: 'w', x: x, y: my }); }
+            return list;
         }
 
         function hitTestResizeHandle(mx, my) {
             const b = getSelectionBounds();
             if (!b) return null;
-            const hs = RESIZE_HANDLE_SIZE + 4;
+            const hs = handleSizeModel() + 4 / selScreenK();
             const handles = getResizeHandles(b);
             for (let i = 0; i < handles.length; i++) {
                 const h = handles[i];
@@ -2178,7 +2190,8 @@
                 pCtx.strokeStyle = '#1a73e8';
                 pCtx.lineWidth = 1.5;
                 pCtx.beginPath();
-                pCtx.rect(h.x - RESIZE_HANDLE_SIZE / 2, h.y - RESIZE_HANDLE_SIZE / 2, RESIZE_HANDLE_SIZE, RESIZE_HANDLE_SIZE);
+                const hsz = handleSizeModel();
+                pCtx.rect(h.x - hsz / 2, h.y - hsz / 2, hsz, hsz);
                 pCtx.fill();
                 pCtx.stroke();
             });
@@ -2197,7 +2210,7 @@
                 pCtx.strokeStyle = '#ffffff';
                 pCtx.lineWidth = 2;
                 pCtx.beginPath();
-                pCtx.arc(rh.x, rh.y, RESIZE_HANDLE_SIZE / 2 + 3, 0, Math.PI * 2);
+                pCtx.arc(rh.x, rh.y, handleSizeModel() / 2 + 3 / selScreenK(), 0, Math.PI * 2);
                 pCtx.fill();
                 pCtx.stroke();
                 // small arc icon hint
@@ -2224,8 +2237,9 @@
             const isCorner = (id === 'nw' || id === 'ne' || id === 'sw' || id === 'se');
             if (isCorner && b0.w > 1 && b0.h > 1) {
                 let sx = newW / b0.w, sy = newH / b0.h;
-                // Keep sign for flip
-                const s = (Math.abs(sx) + Math.abs(sy)) / 2;
+                // Keep sign for flip. Scale follows the LONGER side of the box — on a thin straight line the
+                // tiny height used to explode the average (line suddenly 5x longer)
+                const s = (b0.w >= b0.h) ? Math.abs(sx) : Math.abs(sy);
                 sx = Math.sign(sx) * s;
                 sy = Math.sign(sy) * s;
                 if (id === 'se') { newW = b0.w * sx; newH = b0.h * sy; }
@@ -2382,7 +2396,7 @@
 
         function getRotateHandlePoint(b) {
             if (!b) return null;
-            return { x: b.x + b.w / 2, y: b.y - ROTATE_HANDLE_OFFSET };
+            return { x: b.x + b.w / 2, y: b.y - rotateOffsetModel() };
         }
 
         function hitTestRotateHandle(mx, my) {
@@ -2390,7 +2404,7 @@
             if (!b) return false;
             const h = getRotateHandlePoint(b);
             if (!h) return false;
-            const r = RESIZE_HANDLE_SIZE + 6;
+            const r = handleSizeModel() + 6 / selScreenK();
             return Math.hypot(mx - h.x, my - h.y) <= r;
         }
 
@@ -4203,7 +4217,7 @@
             if (e.touches) this.style.cursor = 'grabbing';
         }
 
-        wrapper.addEventListener('mousedown', (e) => {
+        function onWrapperPointerDown(e) {
             if (e.target === canvas) {
                 selectItemElement(null);
             }
@@ -4322,7 +4336,27 @@
                 mq.style.width = '0px';
                 mq.style.height = '0px';
             }
-        });
+        }
+        wrapper.addEventListener('mousedown', onWrapperPointerDown);
+
+        // Finger / pen: same select · move · resize · rotate · marquee on lines and roads as the mouse.
+        // (Items = symbols have their own touch code; drawing / text / eraser tools keep theirs.)
+        wrapper.addEventListener('touchstart', function(e) {
+            if (!e.touches || e.touches.length !== 1) return;
+            if (e.target !== canvas) return;
+            if (drawModeOn || eraseModeOn || textToolActive || offSubMode !== 'items') return;
+            const t = e.touches[0];
+            const proxy = {
+                target: e.target, button: 0, clientX: t.clientX, clientY: t.clientY,
+                touches: e.touches, changedTouches: e.changedTouches,
+                ctrlKey: false, metaKey: false, shiftKey: false, altKey: false,
+                cancelable: e.cancelable, preventDefault: function() {}, stopPropagation: function() {}
+            };
+            onWrapperPointerDown(proxy);
+            if ((isMarqueeSelecting || isMovingSelectedPaths || isRotatingSelection || isResizingSelection || isDraggingNode) && e.cancelable) {
+                e.preventDefault();       // no page scroll / ghost mouse events while dragging
+            }
+        }, { passive: false });
 
         function onPointerMoveWindow(e) {
             // Ignore multi-touch here (pinch handled on wrapper)
