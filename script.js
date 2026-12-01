@@ -3828,6 +3828,101 @@
             }
         }
 
+        // ================= SYMBOL QUICK BAR (name · font size · delete) =================
+        // Appears next to the selected symbol / QR — works with mouse AND finger (no double-click needed).
+        let symbolBarEl = null;
+        function symbolBarTarget() {
+            const el = selectedDraggableItem;
+            if (!el || !el.isConnected || coSelItems.length > 1) return null;
+            if (el.querySelector('.draggable-text-style')) return null;          // text boxes have their own toolbar
+            if (!el.querySelector('.vector-map-symbol, .draggable-qrcode-wrapper, .icon-label')) return null;
+            return el;
+        }
+        function symbolLabelOf(el, create) {
+            let lab = el.querySelector('.icon-label');
+            if (!lab && create) {
+                lab = document.createElement('span');
+                lab.className = 'icon-label editable-label';
+                lab.style.fontSize = '11px';
+                lab.title = 'Double-click to edit';
+                lab.ondblclick = function() { this.style.display = 'block'; editLabel(this); };
+                const del = el.querySelector(':scope > .delete-btn');
+                el.insertBefore(lab, del || null);
+            }
+            return lab;
+        }
+        function symbolLabelPx(lab) {
+            return parseFloat(lab.style.fontSize) || parseFloat(getComputedStyle(lab).fontSize) || 11;
+        }
+        function ensureSymbolBar() {
+            if (symbolBarEl) return symbolBarEl;
+            const d = document.createElement('div');
+            d.id = 'symbolQuickBar';
+            d.innerHTML =
+                '<button type="button" data-act="name" title="Edit name">✎ Name</button>' +
+                '<span class="sqb-sep"></span>' +
+                '<button type="button" data-act="dec" title="Smaller text">A−</button>' +
+                '<span class="sqb-size" id="sqbSize">11</span>' +
+                '<button type="button" data-act="inc" title="Bigger text">A+</button>' +
+                '<span class="sqb-sep"></span>' +
+                '<button type="button" data-act="del" class="sqb-del" title="Delete symbol">🗑</button>';
+            // keep the selection: do not let a press on the bar reach the page underneath
+            ['mousedown', 'touchstart', 'pointerdown'].forEach(function(ev) {
+                d.addEventListener(ev, function(e) { e.stopPropagation(); }, { passive: true });
+            });
+            d.addEventListener('click', function(e) {
+                const b = e.target.closest('button');
+                if (!b) return;
+                e.stopPropagation();
+                const el = symbolBarTarget();
+                if (!el) return;
+                const act = b.dataset.act;
+                if (act === 'name') {
+                    const lab = symbolLabelOf(el, true);
+                    lab.style.display = 'block';
+                    editLabel(lab);
+                } else if (act === 'inc' || act === 'dec') {
+                    const lab = symbolLabelOf(el, true);
+                    const px = Math.max(6, Math.min(60, Math.round(symbolLabelPx(lab) + (act === 'inc' ? 1 : -1))));
+                    lab.style.fontSize = px + 'px';
+                    lab.style.maxWidth = Math.max(120, px * 11) + 'px';     // long names wrap, not overflow
+                    document.getElementById('sqbSize').textContent = px;
+                    if (!lab.innerText.trim()) showToast('Name is empty — tap ✎ Name to add one');
+                } else if (act === 'del') {
+                    el.remove();
+                    selectedDraggableItem = null;
+                    try { updateThumbnail(); } catch (err) {}
+                    try { refreshLayerList(); } catch (err) {}
+                    showToast('Symbol deleted');
+                }
+                updateSymbolBar();
+            });
+            document.body.appendChild(d);
+            symbolBarEl = d;
+            return d;
+        }
+        function updateSymbolBar() {
+            const el = symbolBarTarget();
+            const bar = ensureSymbolBar();
+            const editing = !!(el && el.querySelector('textarea'));
+            if (!el || draggedElement || editing || document.body.classList.contains('printing-map')) {
+                bar.style.display = 'none';
+                return;
+            }
+            const lab = symbolLabelOf(el, false);
+            document.getElementById('sqbSize').textContent = lab ? Math.round(symbolLabelPx(lab)) : 11;
+            bar.style.display = 'flex';
+            const r = el.getBoundingClientRect();
+            const bw = bar.offsetWidth, bh = bar.offsetHeight;
+            let top = r.top - bh - 34;                 // above the rotate handle
+            if (top < 8) top = Math.min(window.innerHeight - bh - 8, r.bottom + 30);
+            let left = r.left + r.width / 2 - bw / 2;
+            left = Math.max(8, Math.min(window.innerWidth - bw - 8, left));
+            bar.style.top = top + 'px';
+            bar.style.left = left + 'px';
+        }
+        setInterval(updateSymbolBar, 120);
+
         function makeElementDraggable(el) {
             el.addEventListener('mousedown', startDrag);
             el.addEventListener('touchstart', startDrag, { passive: false });
@@ -5573,7 +5668,7 @@
                         pCtx.fillStyle = '#000';
                         pCtx.textBaseline = 'top';
                         pCtx.textAlign = 'center';
-                        drawMultilineTextOnExport(pCtx, labelNode.innerText, 0, symbolSize / 2 + 4, 13, 'center');
+                        drawMultilineTextOnExport(pCtx, labelNode.innerText, 0, symbolSize / 2 + 4, Math.round((parseFloat(fs) || 11) * 1.25), 'center');
                     }
                 } else if (qrCanvas) {
                     const qBox = item.querySelector('.draggable-qrcode-wrapper');
@@ -5586,11 +5681,12 @@
                     pCtx.strokeRect(-side / 2, -side / 2, side, side);
                     try { pCtx.drawImage(qrCanvas, -side / 2, -side / 2, side, side); } catch (qe) {}
                     if (labelNode && labelNode.innerText) {
-                        pCtx.font = 'bold 11px Arial';
+                        const qfs = parseFloat(labelNode.style.fontSize) || 11;
+                        pCtx.font = 'bold ' + qfs + 'px Arial';
                         pCtx.fillStyle = '#c0392b';
                         pCtx.textBaseline = 'top';
                         pCtx.textAlign = 'center';
-                        drawMultilineTextOnExport(pCtx, labelNode.innerText, 0, side / 2 + 6, 13, 'center');
+                        drawMultilineTextOnExport(pCtx, labelNode.innerText, 0, side / 2 + 6, Math.round(qfs * 1.25), 'center');
                     }
                 }
                 pCtx.restore();

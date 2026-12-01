@@ -1509,3 +1509,17 @@ body.mobile-mode .draggable-item {
     font-size: 11px;
     color: #5f6368;
 }
+
+/* ===== Symbol quick bar (name · size · delete) ===== */
+#symbolQuickBar { position: fixed; z-index: 3000; display: none; align-items: center; gap: 2px; padding: 4px;
+    background: #fff; border: 1px solid #dadce0; border-radius: 10px; box-shadow: 0 3px 14px rgba(0,0,0,.22);
+    font-family: inherit; user-select: none; -webkit-user-select: none; }
+#symbolQuickBar button { border: 0; background: transparent; padding: 6px 9px; font-size: 13px; font-weight: 600;
+    color: #202124; border-radius: 7px; cursor: pointer; min-height: 32px; }
+#symbolQuickBar button:hover { background: #e8f0fe; }
+#symbolQuickBar button:active { background: #d2e3fc; }
+#symbolQuickBar .sqb-del:hover { background: #fce8e6; }
+#symbolQuickBar .sqb-sep { width: 1px; height: 20px; background: #dadce0; margin: 0 3px; }
+#symbolQuickBar .sqb-size { min-width: 22px; text-align: center; font-size: 12.5px; color: #3c4043; }
+@media (pointer: coarse) { #symbolQuickBar button { min-height: 42px; padding: 8px 12px; font-size: 15px; } }
+body.printing-map #symbolQuickBar { display: none !important; }

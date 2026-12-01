@@ -1,5 +1,5 @@
 // Location Map - simple offline support (stale-while-revalidate)
-const CACHE = 'location-map-v6';
+const CACHE = 'location-map-v7';
 const CORE = [
   './', './index.html', './style.css', './script.js', './manifest.json',
   './icons/icon-192.png', './icons/icon-512.png'
