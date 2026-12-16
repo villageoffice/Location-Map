@@ -1080,7 +1080,7 @@
 
         function addOnlineIconItem(imgUrl, svgSize, safeId, defaultLabel) {
             activateSelectTool();
-            const labelFs = (document.getElementById('labelFontSize') && document.getElementById('labelFontSize').value) || '11px';
+            const labelFs = (document.getElementById('labelFontSize') && document.getElementById('labelFontSize').value) || '12px';
             const el = document.createElement('div');
             el.className = 'draggable-item';
             el.style.left = '50%';
@@ -1141,7 +1141,7 @@
         function addCustomSvgSymbol(svgHtml, defaultLabel) {
             // Legacy path: still support SVG HTML strings
             activateSelectTool();
-            const labelFs = (document.getElementById('labelFontSize') && document.getElementById('labelFontSize').value) || '11px';
+            const labelFs = (document.getElementById('labelFontSize') && document.getElementById('labelFontSize').value) || '12px';
             const el = document.createElement('div');
             el.className = 'draggable-item';
             el.style.left = '50%';
@@ -1216,7 +1216,7 @@
             const displayState = rotateTabActive ? 'block' : 'none';
 
             if (code === 'NORTH_ARROW') {
-                el.innerHTML = `<div class="rotate-wrapper">${makeMapSymbolSvg(code, svgSize)}<span class="north-label">N</span><input type="range" class="rotation-slider" min="0" max="360" value="0" style="display:${displayState};" oninput="rotateElement(this)"></div><div class="delete-btn" onclick="this.parentElement.remove();updateThumbnail();">✕</div>`;
+                el.innerHTML = `<div class="rotate-wrapper"><span class="north-label">N</span>${makeMapSymbolSvg(code, svgSize)}<input type="range" class="rotation-slider" min="0" max="360" value="0" style="display:${displayState};" oninput="rotateElement(this)"></div><div class="delete-btn" onclick="this.parentElement.remove();updateThumbnail();">✕</div>`;
             } else {
                 el.innerHTML = `<div class="rotate-wrapper">${makeMapSymbolSvg(code, svgSize)}<input type="range" class="rotation-slider" min="0" max="360" value="0" style="display:${displayState};" oninput="rotateElement(this)"></div><span class="icon-label editable-label" style="font-size:${labelFs};" ondblclick="editLabel(this)" title="Double-click to edit">${defaultLabel}</span><div class="delete-btn" onclick="this.parentElement.remove();updateThumbnail();">✕</div>`;
             }
@@ -2953,7 +2953,7 @@
             sweepEmptyTextBoxes(null);
             clearPathSelection();
             const font = getSelectedTextFont();
-            const fs = parseFloat(font.size) || 18;
+            const fs = parseFloat(font.size) || 12;
             const bw = Math.max(140, Math.round(fs * 10));
             const bh = Math.max(26, Math.round(fs * 1.35) + 12);
             let cx = coord.x + bw / 2 - 6, cy = coord.y + bh / 2 - 6;      // click point = top-left of the text
@@ -2980,6 +2980,7 @@
             if (!pageSpotIsFree(target)) return;
             document.querySelectorAll('.draggable-text-style.is-selected').forEach(n => n.classList.remove('is-selected'));
             activeTextBox = null;
+            setFontSizeSelect(parseFloat(defaultTextSize) || 12);   // back to the "next box" size (12 px unless changed)
         }
         wrapper.addEventListener('mousedown', function(e) { sweepEmptyTextBoxes(e.target); deselectTextOnEmptyPage(e.target); }, true);
         wrapper.addEventListener('dblclick', function(e) {
@@ -3906,7 +3907,7 @@
             if (!lab && create) {
                 lab = document.createElement('span');
                 lab.className = 'icon-label editable-label';
-                lab.style.fontSize = '11px';
+                lab.style.fontSize = '12px';
                 lab.title = 'Double-click to edit';
                 lab.ondblclick = function() { this.style.display = 'block'; editLabel(this); };
                 const del = el.querySelector(':scope > .delete-btn');
@@ -3915,7 +3916,7 @@
             return lab;
         }
         function symbolLabelPx(lab) {
-            return parseFloat(lab.style.fontSize) || parseFloat(getComputedStyle(lab).fontSize) || 11;
+            return parseFloat(lab.style.fontSize) || parseFloat(getComputedStyle(lab).fontSize) || 12;
         }
         function ensureSymbolBar() {
             if (symbolBarEl) return symbolBarEl;
@@ -3925,7 +3926,7 @@
                 '<button type="button" data-act="name" title="Edit name">✎ Name</button>' +
                 '<span class="sqb-sep"></span>' +
                 '<button type="button" data-act="dec" title="Smaller text">A−</button>' +
-                '<span class="sqb-size" id="sqbSize">11</span>' +
+                '<span class="sqb-size" id="sqbSize">12</span>' +
                 '<button type="button" data-act="inc" title="Bigger text">A+</button>' +
                 '<span class="sqb-sep"></span>' +
                 '<button type="button" data-act="del" class="sqb-del" title="Delete symbol">🗑</button>';
@@ -3973,7 +3974,7 @@
                 return;
             }
             const lab = symbolLabelOf(el, false);
-            document.getElementById('sqbSize').textContent = lab ? Math.round(symbolLabelPx(lab)) : 11;
+            document.getElementById('sqbSize').textContent = lab ? Math.round(symbolLabelPx(lab)) : 12;
             bar.style.display = 'flex';
             const r = el.getBoundingClientRect();
             const bw = bar.offsetWidth, bh = bar.offsetHeight;
@@ -5001,7 +5002,7 @@
 
         function editLabel(span) {
             const current = span.innerText;
-            const currentFs = span.style.fontSize || '11px';
+            const currentFs = span.style.fontSize || '12px';
             const input = document.createElement('textarea');
             input.value = current;
             input.rows = Math.max(2, (current.match(/\n/g) || []).length + 1);
@@ -5030,13 +5031,37 @@
         }
 
         // ================= TEXT BOXES, FONT FORMATTING & ALIGNMENT =================
+        const DEFAULT_TEXT_SIZE = '12px';          // size of every NEW text box unless the user picks another in the toolbar
+        let defaultTextSize = DEFAULT_TEXT_SIZE;   // toolbar size while no text box is selected (used for the next box)
+
         function getSelectedTextFont() {
             const famEl = document.getElementById('fontFamilySelect');
             const sizeEl = document.getElementById('fontSizeSelect');
             return {
                 family: (famEl && famEl.value) ? famEl.value : 'Arial',
-                size: (sizeEl && sizeEl.value) ? sizeEl.value : '18px'
+                size: (sizeEl && sizeEl.value) ? sizeEl.value : DEFAULT_TEXT_SIZE
             };
+        }
+
+        /** Show a size in the toolbar box (adds the option if it is not in the list) */
+        function setFontSizeSelect(px) {
+            const sel = document.getElementById('fontSizeSelect');
+            if (!sel) return;
+            const val = Math.round(px) + 'px';
+            let found = false;
+            for (const opt of sel.options) { if (opt.value === val) { found = true; break; } }
+            if (!found) {
+                const o = document.createElement('option');
+                o.value = val;
+                o.textContent = Math.round(px);
+                // keep the list sorted small → big
+                let placed = false;
+                for (const opt of sel.options) {
+                    if (parseInt(opt.value, 10) > Math.round(px)) { sel.insertBefore(o, opt); placed = true; break; }
+                }
+                if (!placed) sel.appendChild(o);
+            }
+            sel.value = val;
         }
 
         function selectTextBox(textDiv) {
@@ -5047,27 +5072,24 @@
             activeTextBox = textDiv;
             textDiv.classList.add('is-selected');
             selectItemElement(textDiv.closest('.draggable-item'));
+            // toolbar always shows the real size of the box you are working on
+            const boxPx = parseFloat(textDiv.style.fontSize) || parseFloat(getComputedStyle(textDiv).fontSize);
+            if (boxPx) setFontSizeSelect(boxPx);
         }
 
         function stepFontSize(delta) {
             const sel = document.getElementById('fontSizeSelect');
-            let curr = parseInt(sel.value, 10) || 18;
-            if (activeTextBox && activeTextBox.style.fontSize) {
-                curr = parseInt(activeTextBox.style.fontSize, 10) || curr;
+            const hasBox = !!(activeTextBox && activeTextBox.isConnected);
+            let curr = parseFloat(sel.value) || 12;
+            if (hasBox) {
+                curr = parseFloat(activeTextBox.style.fontSize) || parseFloat(getComputedStyle(activeTextBox).fontSize) || curr;
             }
-            const next = Math.max(8, Math.min(72, curr + delta)) + 'px';
-            if (activeTextBox) activeTextBox.style.fontSize = next;
-            let matched = false;
-            for (const opt of sel.options) {
-                if (opt.value === next) { sel.value = next; matched = true; break; }
-            }
-            if (!matched) {
-                const o = document.createElement('option');
-                o.value = next;
-                o.textContent = parseInt(next, 10);
-                sel.appendChild(o);
-                sel.value = next;
-            }
+            const nextPx = Math.max(6, Math.min(72, Math.round(curr) + delta));
+            const next = nextPx + 'px';
+            if (hasBox) activeTextBox.style.fontSize = next;
+            else defaultTextSize = next;
+            setFontSizeSelect(nextPx);
+            showToast('Font size ' + nextPx + ' px' + (hasBox ? '' : ' (for next text box)'));
         }
 
         function toggleTextFormat(type) {
@@ -5332,6 +5354,8 @@
         document.getElementById('fontSizeSelect').addEventListener('change', function() {
             if (activeTextBox && activeTextBox.isConnected) {
                 activeTextBox.style.fontSize = this.value;
+            } else {
+                defaultTextSize = this.value;      // nothing selected → remember as size for the next text box
             }
         });
 
@@ -5718,22 +5742,22 @@
                     // Match that: rotate symbol drawing only, then draw label unrotated.
                     pCtx.save();
                     if (angleDeg) pCtx.rotate((angleDeg * Math.PI) / 180);
-                    drawSvgSymbolOnCanvas(pCtx, mapSymbolNode, 0, northLabel ? -6 : 0, symbolSize, symbolSize);
+                    drawSvgSymbolOnCanvas(pCtx, mapSymbolNode, 0, northLabel ? 6 : 0, symbolSize, symbolSize);
                     if (northLabel) {
                         pCtx.font = 'bold 13px Arial';
                         pCtx.fillStyle = '#1565C0';
                         pCtx.textAlign = 'center';
                         pCtx.textBaseline = 'top';
-                        pCtx.fillText('N', 0, symbolSize / 2 - 2);
+                        pCtx.fillText('N', 0, -symbolSize / 2 - 8);      // N sits ABOVE the arrow tip
                     }
                     pCtx.restore();
                     if (labelNode && labelNode.innerText && labelNode.style.display !== 'none') {
-                        const fs = labelNode.style.fontSize || '11px';
+                        const fs = labelNode.style.fontSize || '12px';
                         pCtx.font = 'bold ' + fs + ' Arial';
                         pCtx.fillStyle = '#000';
                         pCtx.textBaseline = 'top';
                         pCtx.textAlign = 'center';
-                        drawMultilineTextOnExport(pCtx, labelNode.innerText, 0, symbolSize / 2 + 4, Math.round((parseFloat(fs) || 11) * 1.25), 'center');
+                        drawMultilineTextOnExport(pCtx, labelNode.innerText, 0, symbolSize / 2 + 4, Math.round((parseFloat(fs) || 12) * 1.25), 'center');
                     }
                 } else if (qrCanvas) {
                     const qBox = item.querySelector('.draggable-qrcode-wrapper');
@@ -5746,7 +5770,7 @@
                     pCtx.strokeRect(-side / 2, -side / 2, side, side);
                     try { pCtx.drawImage(qrCanvas, -side / 2, -side / 2, side, side); } catch (qe) {}
                     if (labelNode && labelNode.innerText) {
-                        const qfs = parseFloat(labelNode.style.fontSize) || 11;
+                        const qfs = parseFloat(labelNode.style.fontSize) || 12;
                         pCtx.font = 'bold ' + qfs + 'px Arial';
                         pCtx.fillStyle = '#c0392b';
                         pCtx.textBaseline = 'top';
@@ -6173,6 +6197,11 @@
                 if (!el) return;
                 el.style.left = saved.left;
                 el.style.top = saved.top;
+                // maps saved earlier have the "N" under the north arrow — put it above the arrow
+                el.querySelectorAll('.north-label').forEach(nl => {
+                    const wrap = nl.parentElement;
+                    if (wrap && wrap.firstElementChild !== nl) wrap.insertBefore(nl, wrap.firstElementChild);
+                });
                 makeElementDraggable(el);
                 el.querySelectorAll('.editable-label').forEach(span => { span.ondblclick = function() { editLabel(this); }; });
                 el.querySelectorAll('.draggable-text-style').forEach(td => { td.dataset.boundEdit = ''; bindTextBoxEditing(td); });

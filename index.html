@@ -206,22 +206,24 @@
                 <option value="Impact">Impact</option>
             </select>
 
-            <button class="tb-btn" onclick="stepFontSize(-2)" title="Decrease Font Size">−</button>
-            <select id="fontSizeSelect" class="tb-select" title="Font Size">
+            <button class="tb-btn" onclick="stepFontSize(-1)" title="Decrease font size by 1 px (works on the selected text box; with nothing selected it changes the size of the next text box)">−</button>
+            <select id="fontSizeSelect" class="tb-select" title="Font size (default 12 px). Select a text box to change its size — with nothing selected this sets the size for the next text box.">
+                <option value="8px">8</option>
                 <option value="9px">9</option>
                 <option value="10px">10</option>
                 <option value="11px">11</option>
-                <option value="12px">12</option>
+                <option value="12px" selected>12</option>
+                <option value="13px">13</option>
                 <option value="14px">14</option>
                 <option value="16px">16</option>
-                <option value="18px" selected>18</option>
+                <option value="18px">18</option>
                 <option value="20px">20</option>
                 <option value="24px">24</option>
                 <option value="28px">28</option>
                 <option value="32px">32</option>
                 <option value="42px">42</option>
             </select>
-            <button class="tb-btn" onclick="stepFontSize(2)" title="Increase Font Size">+</button>
+            <button class="tb-btn" onclick="stepFontSize(1)" title="Increase font size by 1 px">+</button>
 
             <button class="tb-btn" id="boldBtn" onclick="toggleTextFormat('bold')" title="Bold" style="font-weight:700;">B</button>
             <button class="tb-btn" id="italicBtn" onclick="toggleTextFormat('italic')" title="Italic" style="font-style:italic;">I</button>
@@ -359,10 +361,13 @@
                 <option value="medium" selected>Medium</option>
                 <option value="large">Large</option>
             </select>
-            <select id="labelFontSize" class="tb-select" style="border:1px solid #dadce0;" title="Label Font Size">
+            <select id="labelFontSize" class="tb-select" style="border:1px solid #dadce0;" title="Label Font Size (default 12 px)">
                 <option value="9px">Label 9px</option>
-                <option value="11px" selected>Label 11px</option>
+                <option value="10px">Label 10px</option>
+                <option value="11px">Label 11px</option>
+                <option value="12px" selected>Label 12px</option>
                 <option value="13px">Label 13px</option>
+                <option value="14px">Label 14px</option>
                 <option value="15px">Label 15px</option>
             </select>
         </div>
