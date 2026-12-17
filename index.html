@@ -446,8 +446,10 @@
         <div class="g-dd-item" onclick="undoLastItem();closeAllDropdowns()"><span>↩️ Undo Last Added Symbol/Item</span></div>
         <div class="g-dd-item" onclick="redoLastItem();closeAllDropdowns()"><span>↪️ Redo Last Symbol/Item</span></div>
         <div class="g-dd-sep"></div>
-        <div class="g-dd-item" onclick="duplicateSelectedPaths();closeAllDropdowns()"><span>📄 Duplicate selection</span><span class="dd-shortcut">Ctrl+D</span></div>
-        <div class="g-dd-item" onclick="pasteTextFromClipboard();closeAllDropdowns()"><span>📋 Paste Text with Formatting</span><span class="dd-shortcut">Ctrl+V</span></div>
+        <div class="g-dd-item" onclick="copySelectionForOffice();closeAllDropdowns()"><span>📋 Copy selection (editable in map / Office image)</span><span class="dd-shortcut">Ctrl+C</span></div>
+        <div class="g-dd-item" onclick="pasteIntoMap();closeAllDropdowns()"><span>📋 Paste selection in original map format</span><span class="dd-shortcut">Ctrl+V</span></div>
+        <div class="g-dd-item" onclick="showClipboardHelp();closeAllDropdowns()"><span>⚙️ Clipboard settings & compatibility</span></div>
+        <div class="g-dd-item" onclick="duplicateSelectedPaths();closeAllDropdowns()"><span>📄 Duplicate selection inside map</span><span class="dd-shortcut">Ctrl+D</span></div>
         <div class="g-dd-item" onclick="deleteSelectedItem();closeAllDropdowns()"><span>🗑️ Delete Selected Item</span><span class="dd-shortcut">Del</span></div>
         <div class="g-dd-sep"></div>
         <div class="g-dd-item" style="font-size:11px;color:#5f6368;cursor:default;"><span>V Select · H Pan · T Text · E Eraser · R Rotate 90°</span></div>
@@ -688,6 +690,8 @@
         <div class="g-dd-item" id="ctxGroupBtn" onclick="groupSelectedPaths()">🔗 Group (move together) <span class="dd-shortcut">Ctrl+G</span></div>
         <div class="g-dd-item" id="ctxUngroupBtn" onclick="ungroupSelectedPaths()">🔓 Ungroup <span class="dd-shortcut">Ctrl+Shift+G</span></div>
         <div class="g-dd-sep"></div>
+        <div class="g-dd-item" onclick="copySelectionForOffice();hidePathContextMenu()">📋 Copy selection <span class="dd-shortcut">Ctrl+C</span></div>
+        <div class="g-dd-item" onclick="pasteIntoMap();hidePathContextMenu()">📋 Paste in original map format <span class="dd-shortcut">Ctrl+V</span></div>
         <div class="g-dd-item" onclick="duplicateSelectedPaths()">📄 Duplicate <span class="dd-shortcut">Ctrl+D</span></div>
         <div class="g-dd-item" onclick="startMoveSelectedPaths()">✥ Move all selected</div>
         <div class="g-dd-item" onclick="fitSelectionToPage()">📐 Fit to page width</div>
@@ -731,6 +735,9 @@
         <div class="g-dd-item" onclick="alignSelectedItemOnPage('center');hideItemContextMenu()">↔️ Center horizontally</div>
         <div class="g-dd-item" onclick="alignSelectedItemOnPage('middle');hideItemContextMenu()">↕️ Center vertically</div>
         <div class="g-dd-sep"></div>
+        <div class="g-dd-item" onclick="copySelectionForOffice();hideItemContextMenu()">📋 Copy selection <span class="dd-shortcut">Ctrl+C</span></div>
+        <div class="g-dd-item" onclick="pasteIntoMap();hideItemContextMenu()">📋 Paste in original map format <span class="dd-shortcut">Ctrl+V</span></div>
+        <div class="g-dd-item" onclick="duplicateSelectedItem();hideItemContextMenu()">📄 Duplicate in map <span class="dd-shortcut">Ctrl+D</span></div>
         <div class="g-dd-item" onclick="deleteSelectedItem();hideItemContextMenu()">🗑️ Delete</div>
         <div class="g-dd-item" onclick="hideItemContextMenu()">✕ Close</div>
     </div>
