@@ -3907,7 +3907,7 @@
             const el = selectedDraggableItem;
             if (!el || !el.isConnected || coSelItems.length > 1) return null;
             if (el.querySelector('.draggable-text-style')) return null;          // text boxes have their own toolbar
-            if (!el.querySelector('.vector-map-symbol, .draggable-qrcode-wrapper, .icon-label')) return null;
+            if (!el.querySelector('.vector-map-symbol, .draggable-qrcode-wrapper, .draggable-image-wrapper, .icon-label')) return null;
             return el;
         }
         function symbolLabelOf(el, create) {
@@ -3931,6 +3931,12 @@
             const d = document.createElement('div');
             d.id = 'symbolQuickBar';
             d.innerHTML =
+                '<button type="button" data-act="rotl" title="Rotate −15° (or drag the green handle)">⟲</button>' +
+                '<button type="button" data-act="rotr" title="Rotate +15° (or drag the green handle)">⟳</button>' +
+                '<span class="sqb-sep"></span>' +
+                '<span class="sqb-img-only"><button type="button" data-act="imgdec" title="Smaller image">🔍−</button>' +
+                '<button type="button" data-act="imginc" title="Bigger image">🔍+</button>' +
+                '<span class="sqb-sep"></span></span>' +
                 '<button type="button" data-act="name" title="Edit name">✎ Name</button>' +
                 '<span class="sqb-sep"></span>' +
                 '<button type="button" data-act="dec" title="Smaller text">A−</button>' +
@@ -3953,6 +3959,11 @@
                     const lab = symbolLabelOf(el, true);
                     lab.style.display = 'block';
                     editLabel(lab);
+                } else if (act === 'rotl' || act === 'rotr') {
+                    applyItemRotation(el, getItemRotationDeg(el) + (act === 'rotr' ? 15 : -15));
+                    try { updateItemRotateHandle(el); } catch (err) {}
+                } else if (act === 'imginc' || act === 'imgdec') {
+                    scaleImageItem(el, act === 'imginc' ? 1.1 : 1 / 1.1);
                 } else if (act === 'inc' || act === 'dec') {
                     const lab = symbolLabelOf(el, true);
                     const px = Math.max(6, Math.min(60, Math.round(symbolLabelPx(lab) + (act === 'inc' ? 1 : -1))));
@@ -3984,6 +3995,8 @@
             const lab = symbolLabelOf(el, false);
             document.getElementById('sqbSize').textContent = lab ? Math.round(symbolLabelPx(lab)) : 12;
             bar.style.display = 'flex';
+            const imgOnly = bar.querySelector('.sqb-img-only');
+            if (imgOnly) imgOnly.style.display = el.querySelector('.draggable-image-wrapper') ? 'contents' : 'none';
             const r = el.getBoundingClientRect();
             const bw = bar.offsetWidth, bh = bar.offsetHeight;
             let top = r.top - bh - 34;                 // above the rotate handle
@@ -4049,9 +4062,16 @@
                 selectItemElement(hit.item);
                 const textEl = hit.item.querySelector('.draggable-text-style');
                 const symbol = hit.item.querySelector('.vector-map-symbol');
+                const qrBox = hit.item.querySelector('.draggable-qrcode-wrapper');
+                const imgBox = hit.item.querySelector('.draggable-image-wrapper');
                 const pos = getItemPagePos(hit.item);
                 let w = 80, h = 40;
-                if (textEl) {
+                if (imgBox) {
+                    w = imgBox.offsetWidth || 160;
+                    h = imgBox.offsetHeight || 120;
+                } else if (qrBox) {
+                    w = h = qrBox.offsetWidth || 120;
+                } else if (textEl) {
                     w = textEl.offsetWidth || parseFloat(textEl.style.width) || 170;
                     h = textEl.offsetHeight || parseFloat(textEl.style.minHeight) || 36;
                 } else if (symbol) {
@@ -4063,7 +4083,7 @@
                 itemResizeStart = {
                     cx: pos.x, cy: pos.y, w: w, h: h,
                     clientX: t0.clientX, clientY: t0.clientY,
-                    textEl: textEl, symbol: symbol, el: hit.item
+                    textEl: textEl, symbol: symbol, qrBox: qrBox, imgBox: imgBox, el: hit.item
                 };
                 dragPendingEl = null;
                 draggedElement = null;
@@ -4291,9 +4311,13 @@
             const textEl = el.querySelector('.draggable-text-style');
             const symbol = el.querySelector('.vector-map-symbol');
             const qrBox = el.querySelector('.draggable-qrcode-wrapper');
+            const imgBox = el.querySelector('.draggable-image-wrapper');
             const pos = getItemPagePos(el);
             let w = 80, h = 40;
-            if (qrBox) {
+            if (imgBox) {
+                w = imgBox.offsetWidth || 160;
+                h = imgBox.offsetHeight || 120;
+            } else if (qrBox) {
                 w = h = qrBox.offsetWidth || 120;
             } else if (textEl) {
                 w = textEl.offsetWidth || parseFloat(textEl.style.width) || 170;
@@ -4311,7 +4335,7 @@
             itemResizeStart = {
                 cx: pos.x, cy: pos.y, w: w, h: h,
                 clientX: xy.x, clientY: xy.y,
-                textEl: textEl, symbol: symbol, qrBox: qrBox, el: el
+                textEl: textEl, symbol: symbol, qrBox: qrBox, imgBox: imgBox, el: el
             };
             dragPendingEl = null;
             draggedElement = null;
@@ -4324,6 +4348,22 @@
             const dx = (xy.x - st.clientX) / zoomScale;
             const dy = (xy.y - st.clientY) / zoomScale;
             const id = itemResizeHandle;
+            if (st.imgBox) {
+                // Image keeps its own proportions: corner drag scales it, opposite corner stays fixed
+                const gx = id.includes('e') ? dx : -dx;
+                const gy = id.includes('s') ? dy : -dy;
+                const aspect = st.w / st.h;
+                const grow = Math.abs(gx) >= Math.abs(gy * aspect) ? gx : gy * aspect;
+                const nw = Math.round(Math.max(20, Math.min(2400, st.w + grow)));
+                const nh = Math.round(nw / aspect);
+                const dW = nw - st.w, dH = nh - st.h;
+                st.imgBox.style.width = nw + 'px';
+                st.imgBox.style.height = nh + 'px';
+                st.el.style.left = (st.cx + (id.includes('e') ? dW / 2 : -dW / 2)) + 'px';
+                st.el.style.top = (st.cy + (id.includes('s') ? dH / 2 : -dH / 2)) + 'px';
+                try { updateItemRotateHandle(st.el); } catch (err) {}
+                return;
+            }
             if (st.qrBox) {
                 // QR stays square: take the stronger of the horizontal / vertical drag
                 const gx = id.includes('e') ? dx : -dx;
@@ -5624,6 +5664,84 @@
             };
         })();
 
+        // ================= INSERT IMAGE (photo / logo / sketch) — move · resize · rotate =================
+        const IMG_INSERT_MAX_PX = 1600;           // stored resolution cap keeps save files and PDFs small
+
+        function scaleImageItem(el, factor) {
+            const box = el && el.querySelector('.draggable-image-wrapper');
+            if (!box) return;
+            const w = box.offsetWidth || 160, h = box.offsetHeight || 120;
+            const nw = Math.round(Math.max(20, Math.min(2400, w * factor)));
+            const nh = Math.round(nw * h / w);
+            box.style.width = nw + 'px';
+            box.style.height = nh + 'px';
+            try { updateItemRotateHandle(el); } catch (err) {}
+            try { updateThumbnail(); } catch (err) {}
+        }
+
+        function insertImageFromDataUrl(src, w, h) {
+            activateSelectTool();
+            const pageW = (typeof pageTargetWidth === 'number' && pageTargetWidth) ? pageTargetWidth : 794;
+            let dw = Math.min(w, Math.round(pageW * 0.3), 260);
+            dw = Math.max(40, dw);
+            const dh = Math.max(20, Math.round(dw * h / w));
+            const el = document.createElement('div');
+            el.className = 'draggable-item';
+            el.style.left = '50%';
+            el.style.top = '50%';
+            const displayState = rotateTabActive ? 'block' : 'none';
+            el.innerHTML = `
+                <div class="rotate-wrapper">
+                    <div class="draggable-image-wrapper" style="width:${dw}px;height:${dh}px;">
+                        <img class="item-img" alt="Inserted image" draggable="false" src="${src}">
+                    </div>
+                    <input type="range" class="rotation-slider" min="0" max="360" value="0" style="display:${displayState};" oninput="rotateElement(this)">
+                </div>
+                <div class="delete-btn" onclick="this.parentElement.remove();updateThumbnail();">✕</div>
+            `;
+            makeElementDraggable(el);
+            itemContainer.appendChild(el);
+            try { selectItemElement(el); } catch (err) {}
+            try { updateThumbnail(); } catch (err) {}
+            try { refreshLayerList(); } catch (err) {}
+            showToast('Image added — drag to move · blue corners to resize · green dot to rotate · 🔍± bar');
+        }
+
+        function insertImageFile(file) {
+            if (!file || !/^image\//.test(file.type)) { showToast('Please choose an image file'); return; }
+            const reader = new FileReader();
+            reader.onload = function(ev) {
+                const probe = new Image();
+                probe.onload = function() {
+                    let w = probe.naturalWidth, h = probe.naturalHeight;
+                    if (!w || !h) { showToast('Could not read this image'); return; }
+                    let src = ev.target.result;
+                    const big = Math.max(w, h) > IMG_INSERT_MAX_PX;
+                    const keepAlpha = /png|webp|gif|svg/.test(file.type);
+                    if (big || (!keepAlpha && file.size > 1.5 * 1024 * 1024)) {
+                        const k = Math.min(1, IMG_INSERT_MAX_PX / Math.max(w, h));
+                        const cw = Math.max(1, Math.round(w * k)), ch = Math.max(1, Math.round(h * k));
+                        const c = document.createElement('canvas');
+                        c.width = cw; c.height = ch;
+                        const cx = c.getContext('2d');
+                        if (!keepAlpha) { cx.fillStyle = '#fff'; cx.fillRect(0, 0, cw, ch); }
+                        cx.drawImage(probe, 0, 0, cw, ch);
+                        try { src = keepAlpha ? c.toDataURL('image/png') : c.toDataURL('image/jpeg', 0.9); } catch (err) {}
+                        w = cw; h = ch;
+                    }
+                    insertImageFromDataUrl(src, w, h);
+                };
+                probe.onerror = function() { showToast('Could not read this image'); };
+                probe.src = ev.target.result;
+            };
+            reader.readAsDataURL(file);
+        }
+
+        document.getElementById('imgInsertUploader').addEventListener('change', function(e) {
+            Array.from(e.target.files || []).forEach(insertImageFile);
+            e.target.value = '';
+        });
+
         // ================= BACKGROUND UPLOADER (IMAGE & PDF) =================
         function applyBackgroundFile(file) {
             if (!file) return;
@@ -5804,6 +5922,8 @@
                 const northLabel = item.querySelector('.north-label');
                 const qrCanvas = item.querySelector('.draggable-qrcode-wrapper img.qr-img') || item.querySelector('.draggable-qrcode-wrapper img') || item.querySelector('.draggable-qrcode-wrapper canvas');
                 const labelNode = item.querySelector('.icon-label');
+                const imgBoxNode = item.querySelector('.draggable-image-wrapper');
+                const imgNode = imgBoxNode ? imgBoxNode.querySelector('img') : null;
 
                 pCtx.save();
                 // IMPORTANT: always anchor at style left/top centre (itemPos).
@@ -5880,6 +6000,22 @@
                         pCtx.textBaseline = 'top';
                         pCtx.textAlign = 'center';
                         drawMultilineTextOnExport(pCtx, labelNode.innerText, 0, symbolSize / 2 + 4, Math.round((parseFloat(fs) || 12) * 1.25), 'center');
+                    }
+                } else if (imgNode) {
+                    const iw = imgBoxNode.offsetWidth || 160, ih = imgBoxNode.offsetHeight || 120;
+                    pCtx.save();
+                    if (angleDeg) pCtx.rotate((angleDeg * Math.PI) / 180);
+                    pCtx.imageSmoothingEnabled = true;
+                    pCtx.imageSmoothingQuality = 'high';
+                    try { pCtx.drawImage(imgNode, -iw / 2, -ih / 2, iw, ih); } catch (ie) {}
+                    pCtx.restore();
+                    if (labelNode && labelNode.innerText && labelNode.style.display !== 'none') {
+                        const ifs = parseFloat(labelNode.style.fontSize) || 12;
+                        pCtx.font = 'bold ' + ifs + 'px Arial';
+                        pCtx.fillStyle = '#000';
+                        pCtx.textBaseline = 'top';
+                        pCtx.textAlign = 'center';
+                        drawMultilineTextOnExport(pCtx, labelNode.innerText, 0, ih / 2 + 6, Math.round(ifs * 1.25), 'center');
                     }
                 } else if (qrCanvas) {
                     const qBox = item.querySelector('.draggable-qrcode-wrapper');

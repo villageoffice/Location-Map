@@ -476,6 +476,10 @@
             <span>Line & Double-Line Roads ▸</span>
         </div>
         <div class="g-dd-sep"></div>
+        <div class="g-dd-item" onclick="closeAllDropdowns();document.getElementById('imgInsertUploader').click()">
+            <span class="dd-icon">🖼️</span>
+            <span>Image (move · resize · rotate)</span>
+        </div>
         <div class="g-dd-item" onclick="closeAllDropdowns();openModal('qrModal')">
             <span class="dd-icon">📍</span>
             <span>Google Map QR Code</span>
@@ -573,6 +577,7 @@
     <!-- Hidden File Input for Background Image / PDF -->
     <input type="file" id="mapProjectUploader" accept=".lsm.json,.lsm.html,.json,.html,application/json,text/json,text/html" style="display:none;">
     <input type="file" id="bgUploader" accept="image/*,application/pdf" style="display:none;">
+    <input type="file" id="imgInsertUploader" accept="image/*" multiple style="display:none;">
     <!-- Hidden Road Type Select for compatibility -->
     <select id="roadType" style="display:none;">
         <option value="nh" selected>NH</option>
